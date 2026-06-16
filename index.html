@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Temperature Dashboard</title>
+    
+    <!-- MQTT Client Library -->
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    
+    <!-- Google Fonts: Jost (Weights 300, 400, 500, 700) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        /* CSS Custom Properties / Design Tokens */
+        :root {
+            --bg-color: #FAF8F5;
+            --text-dark: #2D2C2A;
+            --text-muted: #6A6864;
+            --accent-gold: #E5B74C;
+            --accent-gold-light: rgba(229, 183, 76, 0.15);
+            --accent-green: #A5B573;
+            --accent-green-hover: #94A365;
+            --accent-green-shadow: rgba(165, 181, 115, 0.3);
+            --font-family: 'Jost', sans-serif;
+            --transition-smooth: all 0.35s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-dark);
+            font-family: var(--font-family);
+            overflow-x: hidden;
+            position: relative;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .container {
+            max-width: 1200px;
+            width: 100%;
+            margin: 0 auto;
+            padding: 0 40px;
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        /* Header Navigation */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 100px;
+            width: 100%;
+        }
+
+        .logo {
+            font-weight: 700;
+            font-size: 20px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: var(--text-dark);
+            text-decoration: none;
+        }
+
+        nav {
+            display: flex;
+            gap: 30px;
+        }
+
+        nav a {
+            font-size: 13px;
+            font-weight: 500;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: var(--text-dark);
+            text-decoration: none;
+            transition: var(--transition-smooth);
+        }
+
+        nav a:hover, nav a.active {
+            color: var(--accent-green);
+        }
+
+        .status-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: white;
+            padding: 8px 18px;
+            border-radius: 30px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.02);
+            border: 1px solid rgba(0, 0, 0, 0.03);
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: #E05A47;
+            display: inline-block;
+            transition: var(--transition-smooth);
+        }
+
+        .status-dot.connected {
+            background-color: var(--accent-green);
+            animation: pulse-dot 1.5s infinite;
+        }
+
+        @keyframes pulse-dot {
+            0% { box-shadow: 0 0 0 0 rgba(165, 181, 115, 0.7); }
+            70% { box-shadow: 0 0 0 6px rgba(165, 181, 115, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(165, 181, 115, 0); }
+        }
+
+        .status-text {
+            font-size: 11px;
+            font-weight: 500;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: var(--text-muted);
+        }
+
+        /* Center Main Section */
+        main {
+            flex-grow: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px 0;
+        }
+
+        /* Centered Visual Container */
+        .visual-wrapper {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            height: 520px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* Geometric Backdrop Overlays (from Tea template layout) */
+        .circle-outline {
+            position: absolute;
+            width: 460px;
+            height: 460px;
+            border: 1.5px dashed rgba(229, 183, 76, 0.25);
+            border-radius: 50%;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .circle-soft {
+            position: absolute;
+            width: 330px;
+            height: 330px;
+            border-radius: 50%;
+            background-color: rgba(229, 183, 76, 0.04);
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .circle-gold-crescent {
+            position: absolute;
+            bottom: 30px;
+            right: 80px;
+            width: 80px;
+            height: 160px;
+            border-radius: 0 80px 80px 0;
+            background-color: var(--accent-gold);
+            z-index: 2;
+            transform: rotate(35deg);
+            pointer-events: none;
+            opacity: 0.9;
+        }
+
+        .circle-gold-top {
+            position: absolute;
+            top: 40px;
+            left: 70px;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background-color: rgba(229, 183, 76, 0.15);
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        /* Centered Temperature Readout Display */
+        .temp-container {
+            position: relative;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+        }
+
+        .tagline {
+            font-size: 13px;
+            font-weight: 500;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-bottom: 8px;
+        }
+
+        .hero-bg-text {
+            font-size: 60px;
+            font-weight: 300;
+            letter-spacing: 6px;
+            color: rgba(45, 44, 42, 0.06);
+            text-transform: uppercase;
+            margin-bottom: -20px;
+            user-select: none;
+            line-height: 1;
+        }
+
+        .temp-display {
+            font-size: 115px;
+            font-weight: 700;
+            line-height: 0.95;
+            color: var(--text-dark);
+            margin-bottom: 25px;
+            display: inline-block;
+            white-space: nowrap;
+            letter-spacing: -3px;
+            transition: var(--transition-smooth);
+        }
+
+        .temp-display.pulse {
+            animation: temp-pulse 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+
+        @keyframes temp-pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); color: var(--accent-green); }
+            100% { transform: scale(1); }
+        }
+
+        .action-btn {
+            padding: 13px 32px;
+            background-color: var(--accent-green);
+            color: white;
+            border-radius: 30px;
+            border: none;
+            font-family: var(--font-family);
+            font-weight: 500;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            box-shadow: 0 10px 25px var(--accent-green-shadow);
+            cursor: pointer;
+            transition: var(--transition-smooth);
+        }
+
+        .action-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 14px 30px var(--accent-green-shadow);
+            background-color: var(--accent-green-hover);
+        }
+
+        .action-btn:active {
+            transform: translateY(0);
+        }
+
+        /* Detail telemetry cards (horizontal row below reading) */
+        .cards-section {
+            display: flex;
+            justify-content: space-between;
+            gap: 24px;
+            margin-bottom: 60px;
+            width: 100%;
+        }
+
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 24px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.02);
+            border: 1px solid rgba(0, 0, 0, 0.03);
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            transition: var(--transition-smooth);
+        }
+
+        .card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.04);
+        }
+
+        .card-header-layout {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .card-icon {
+            font-size: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .card-title {
+            font-size: 13px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: var(--text-dark);
+        }
+
+        .card-info {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+            border-bottom: 1px dashed rgba(0, 0, 0, 0.05);
+            padding-bottom: 6px;
+        }
+
+        .info-row:last-child {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .label {
+            color: var(--text-muted);
+            font-weight: 300;
+        }
+
+        .value {
+            color: var(--text-dark);
+            font-weight: 500;
+        }
+
+        /* Responsive Media Queries */
+        @media (max-width: 900px) {
+            .container {
+                padding: 0 25px;
+            }
+            .circle-outline {
+                width: 360px;
+                height: 360px;
+            }
+            .circle-soft {
+                width: 260px;
+                height: 260px;
+            }
+            .circle-gold-crescent {
+                right: 30px;
+                bottom: 20px;
+                width: 60px;
+                height: 120px;
+                border-radius: 0 60px 60px 0;
+            }
+            .circle-gold-top {
+                left: 30px;
+                top: 30px;
+                width: 40px;
+                height: 40px;
+            }
+            .temp-display {
+                font-size: 85px;
+            }
+            .cards-section {
+                flex-direction: column;
+                gap: 16px;
+                margin-bottom: 40px;
+            }
+            .card {
+                padding: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <!-- Header -->
+        <header>
+            <a href="#" class="logo">SPE.</a>
+            <nav>
+                <a href="#" class="active">Dashboard</a>
+                <a href="#">Telemetry</a>
+                <a href="#">System</a>
+            </nav>
+            <div class="status-container">
+                <span class="status-dot" id="status-dot"></span>
+                <span class="status-text" id="status-text">Connecting...</span>
+            </div>
+        </header>
+
+        <!-- Main centered layout -->
+        <main>
+            <div class="visual-wrapper">
+                <!-- Circular graphics and accents inspired by Tea Template -->
+                <div class="circle-outline"></div>
+                <div class="circle-soft"></div>
+                <div class="circle-gold-crescent"></div>
+                <div class="circle-gold-top"></div>
+                
+                <!-- Main temperature readout container -->
+                <div class="temp-container">
+                    <span class="tagline">Live Telemetry</span>
+                    <span class="hero-bg-text">Celsius</span>
+                    <h1 class="temp-display" id="temp">-- °C</h1>
+                    <button class="action-btn" id="action-btn">Broker Status</button>
+                </div>
+            </div>
+        </main>
+
+        <!-- Metric details cards row -->
+        <section class="cards-section">
+            <!-- Card 1 -->
+            <div class="card">
+                <div class="card-header-layout">
+                    <span class="card-icon">🔌</span>
+                    <h3 class="card-title">Broker Details</h3>
+                </div>
+                <div class="card-info">
+                    <div class="info-row">
+                        <span class="label">Host</span>
+                        <span class="value" id="broker-host">157.173.101.159</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="label">Port</span>
+                        <span class="value">9001 (WS)</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="label">Topic</span>
+                        <span class="value">spe/temperature</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 2 -->
+            <div class="card">
+                <div class="card-header-layout">
+                    <span class="card-icon">📟</span>
+                    <h3 class="card-title">Device Info</h3>
+                </div>
+                <div class="card-info">
+                    <div class="info-row">
+                        <span class="label">Protocol</span>
+                        <span class="value">MQTT over WS</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="label">Sensor Connection</span>
+                        <span class="value">COM11 (9600 bps)</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="label">Telemetry Node</span>
+                        <span class="value">SPE-MCU-01</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 3 -->
+            <div class="card">
+                <div class="card-header-layout">
+                    <span class="card-icon">📈</span>
+                    <h3 class="card-title">Stream Metrics</h3>
+                </div>
+                <div class="card-info">
+                    <div class="info-row">
+                        <span class="label">Data Stream</span>
+                        <span class="value" id="stream-status" style="color: var(--text-muted);">Inactive</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="label">Last Received</span>
+                        <span class="value" id="last-update">Never</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="label">Dashboard Uptime</span>
+                        <span class="value" id="uptime">0m 0s</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- MQTT Connection & Dynamic Dashboard Script -->
+    <script>
+        // --- 1. MQTT Connection Configuration ---
+        const client = mqtt.connect('ws://157.173.101.159:9001');
+
+        // --- 2. DOM Elements Bindings ---
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        const actionBtn = document.getElementById('action-btn');
+        const tempEl = document.getElementById('temp');
+        const streamStatus = document.getElementById('stream-status');
+        const lastUpdate = document.getElementById('last-update');
+        const uptimeEl = document.getElementById('uptime');
+
+        let lastMessageTime = 0;
+        let streamTimeout = null;
+
+        // --- 3. MQTT Event Callbacks ---
+        client.on('connect', () => {
+            console.log("Connected to MQTT broker");
+            client.subscribe('spe/temperature');
+            
+            // Update UI status to Connected
+            statusDot.classList.add('connected');
+            statusText.textContent = "Broker Live";
+            actionBtn.textContent = "Live Stream Active";
+            actionBtn.style.backgroundColor = "var(--accent-green)";
+        });
+
+        client.on('close', () => {
+            console.log("Disconnected from MQTT broker");
+            
+            // Update UI status to Disconnected
+            statusDot.classList.remove('connected');
+            statusText.textContent = "Disconnected";
+            actionBtn.textContent = "Reconnect Broker";
+            actionBtn.style.backgroundColor = "var(--text-muted)";
+            
+            // Set stream metric to Inactive
+            streamStatus.textContent = "Inactive";
+            streamStatus.style.color = "var(--text-muted)";
+        });
+
+        client.on('message', (topic, message) => {
+            const tempValue = message.toString();
+            console.log(`Received: ${tempValue} on ${topic}`);
+
+            // Update temperature display
+            tempEl.textContent = tempValue + " °C";
+
+            // Trigger dynamic scaling pulse micro-animation
+            tempEl.classList.remove("pulse");
+            void tempEl.offsetWidth; // Reflow reset for CSS animation
+            tempEl.classList.add("pulse");
+
+            // Update details cards telemetry
+            const now = new Date();
+            lastUpdate.textContent = now.toLocaleTimeString();
+            streamStatus.textContent = "Active";
+            streamStatus.style.color = "var(--accent-green)";
+
+            // Reset inactivity watchdog timer
+            clearTimeout(streamTimeout);
+            streamTimeout = setTimeout(() => {
+                streamStatus.textContent = "Active (Idle)";
+                streamStatus.style.color = "var(--accent-gold)";
+            }, 8000);
+        });
+
+        // Reconnect button event handler
+        actionBtn.addEventListener('click', () => {
+            if (!client.connected) {
+                statusText.textContent = "Reconnecting...";
+                client.reconnect();
+            }
+        });
+
+        // --- 4. Uptime Tracking Interval ---
+        const pageLoadTime = Date.now();
+        setInterval(() => {
+            const diffMs = Date.now() - pageLoadTime;
+            const diffSecs = Math.floor((diffMs / 1000) % 60);
+            const diffMins = Math.floor((diffMs / (1000 * 60)) % 60);
+            uptimeEl.textContent = `${diffMins}m ${diffSecs}s`;
+        }, 1000);
+    </script>
+</body>
+</html>
