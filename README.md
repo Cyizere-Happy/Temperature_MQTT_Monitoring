@@ -28,18 +28,18 @@ DHT11 Sensor → Arduino Uno → LCD Display
 ## Repository Structure
 
 ```
-spe-temperature-dashboard/
-├── arduino/
-│   └── temperature_lcd.ino      # Arduino sketch
-├── pc_client/
-│   └── serial_mqtt_bridge.py    # Python serial → MQTT bridge
-├── dashboard/
-│   └── index.html               # Live web dashboard (MQTT over WebSocket)
+repo/
+├── temp_lcd_i2c_serial/
+│   └── temp_lcd_i2c_serial.ino  # Arduino sketch (temperature + LCD + serial)
 ├── screenshots/
 │   ├── 01_arduino_serial_monitor.png
 │   ├── 02_python_client_output.png
 │   ├── 03_dashboard_connected.png
-│   └── 04_lcd_display.jpg
+│   ├── 04_lcd_display.jpg
+│   ├── 05_pm2_status.png
+│   └── 06_mqtt_live_sub.png
+├── index.html                   # Live web dashboard (MQTT over WebSocket)
+├── mqtt.py                      # PC Python client — serial → MQTT bridge
 └── README.md
 ```
 
@@ -86,7 +86,7 @@ TEMP,27.5
 
 ---
 
-## Part 2 — PC Python Client (serial_mqtt_bridge.py)
+## Part 2 — PC Python Client (mqtt.py)
 
 ### What It Does
 - Opens the Arduino serial port (`COM11`, 9600 bps)
@@ -102,7 +102,7 @@ pip install pyserial paho-mqtt
 
 ### Running the Client
 ```bash
-python serial_mqtt_bridge.py
+python mqtt.py
 ```
 
 **Expected terminal output:**
@@ -136,7 +136,11 @@ Temperature: 27.5
 - Updates with a smooth pulse animation on every new reading
 
 ### How to View
-Open `dashboard/index.html` directly in any browser — no server needed. It connects to the broker over the internet automatically.
+The dashboard is **permanently deployed** on the VPS and accessible at:
+```
+http://157.173.101.159:8211
+```
+Or open `index.html` locally in any browser — it connects to the broker over the internet automatically.
 
 ---
 
@@ -150,68 +154,43 @@ Open `dashboard/index.html` directly in any browser — no server needed. It con
 
 ---
 
-## VPS Setup Guide — Installing & Configuring Mosquitto
+## VPS Deployment
 
-### Step 1 — SSH into Your VPS
-```bash
-ssh root@157.173.101.159
-```
+**Provider:** BLUHUB Ltd (vmi2305190)  
+**VPS IP:** `157.173.101.159`  
+**User:** `user211`
 
-### Step 2 — Install Mosquitto
-```bash
-sudo apt update
-sudo apt install -y mosquitto mosquitto-clients
-```
+### MQTT Broker
+Mosquitto was pre-installed and pre-configured on the VPS by the provider with:
+- Port `1883` for standard MQTT (used by `mqtt.py`)
+- Port `9001` for WebSocket MQTT (used by the browser dashboard)
+- Anonymous access enabled on both ports
 
-### Step 3 — Configure Mosquitto (allow external + WebSocket connections)
-```bash
-sudo nano /etc/mosquitto/conf.d/spe.conf
-```
-
-Paste the following configuration:
-```
-listener 1883
-allow_anonymous true
-
-listener 9001
-protocol websockets
-allow_anonymous true
-```
-
-Save and exit: `Ctrl+O` → `Enter` → `Ctrl+X`
-
-### Step 4 — Restart and Enable Mosquitto
-```bash
-sudo systemctl restart mosquitto
-sudo systemctl enable mosquitto
-```
-
-### Step 5 — Open Firewall Ports
-```bash
-sudo ufw allow 1883
-sudo ufw allow 9001
-sudo ufw reload
-```
-
-### Step 6 — Verify Broker is Running
-```bash
-sudo systemctl status mosquitto
-```
-
-You should see `active (running)` in green.
-
-### Step 7 — Test with mosquitto_sub (on the VPS itself)
-Open a second terminal, SSH in again, and run:
+Verified working with:
 ```bash
 mosquitto_sub -h localhost -t spe/temperature
+# Output: live temperature values appearing in real time ✅
 ```
 
-Then in the first terminal publish a test message:
+### Dashboard Deployment
+The dashboard (`index.html`) is deployed permanently using **pm2** — no sudo required:
+
 ```bash
-mosquitto_pub -h localhost -t spe/temperature -m "25.0"
+# Upload file
+scp index.html user211@157.173.101.159:~/spe-dashboard/index.html
+
+# Deploy with pm2
+cd ~/spe-dashboard
+pm2 start "python3 -m http.server 8211" --name spe-dashboard
+pm2 save
 ```
 
-You should see `25.0` appear in the subscriber terminal. ✅
+pm2 keeps the server running after logout and across reboots.
+
+**Live dashboard URL:**
+```
+http://157.173.101.159:8211
+```
 
 ---
 
@@ -225,19 +204,18 @@ Take these screenshots and save them in the `screenshots/` folder:
 | 2 | Python client terminal showing `Temperature: xx.x` lines | `02_python_client_output.png` |
 | 3 | Web dashboard in browser with green "Broker Live" dot and live temperature | `03_dashboard_connected.png` |
 | 4 | LCD display showing name on row 1 and temperature on row 2 | `04_lcd_display.jpg` |
-| 5 | VPS terminal: `sudo systemctl status mosquitto` showing active | `05_mosquitto_status.png` |
+| 5 | VPS terminal: `pm2 status` showing `spe-dashboard` online | `05_pm2_status.png` |
 | 6 | VPS terminal: `mosquitto_sub` receiving live values from Python client | `06_mqtt_live_sub.png` |
 
 ---
 
 ## Quick Start (All Together)
 
-1. **Flash** `temperature_lcd.ino` to Arduino Uno via Arduino IDE
-2. **Connect** Arduino to PC via USB
-3. **SSH into VPS**, confirm Mosquitto is running (`systemctl status mosquitto`)
-4. **Run** `python serial_mqtt_bridge.py` on PC
-5. **Open** `dashboard/index.html` in browser
-6. Watch the temperature update live on the LCD, terminal, and dashboard simultaneously ✅
+1. **Flash** `temp_lcd_i2c_serial/temp_lcd_i2c_serial.ino` to Arduino Uno via Arduino IDE
+2. **Connect** Arduino to PC via USB (COM11)
+3. **Run** `python mqtt.py` on PC
+4. **Open** `http://157.173.101.159:8211` in any browser
+5. Watch the temperature update live on the LCD, terminal, and dashboard simultaneously ✅
 
 ---
 
@@ -245,7 +223,7 @@ Take these screenshots and save them in the `screenshots/` folder:
 
 | Problem | Solution |
 |---|---|
-| `serial.SerialException: could not open port COM11` | Check device manager for the correct COM port; update `SERIAL_PORT` in the Python script |
+| `serial.SerialException: could not open port COM11` | Check device manager for the correct COM port; update `SERIAL_PORT` in `mqtt.py` |
 | Dashboard shows "Disconnected" | Confirm port 9001 is open on VPS (`sudo ufw allow 9001`) and Mosquitto WebSocket listener is configured |
 | LCD shows nothing | Verify I2C address with an I2C scanner sketch; try `0x3F` if `0x27` doesn't work |
 | DHT11 shows `Sensor Error` | Check wiring; ensure Pin 7 is set HIGH before calling `dht.begin()` |
